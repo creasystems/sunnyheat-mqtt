@@ -1,0 +1,130 @@
+@page "/rooms"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@implements IDisposable
+@inject RoomRepository RoomRepository
+@inject HeaterGatewayService Gateway
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthState
+@inject IOptions<WebAppShellOptions> ShellOptions
+
+<PageTitle>Räume</PageTitle>
+
+<div class="page-head">
+    <h1>Räume</h1>
+    <AuthorizeView Roles="@UserRepository._adminRole">
+        <a class="btn btn--primary" href="/rooms/new">Raum hinzufügen</a>
+    </AuthorizeView>
+</div>
+
+@if (_rooms.Count == 0)
+{
+    <p class="empty">Noch keine Räume angelegt.</p>
+}
+else
+{
+    <div class="room-grid" style="@RoomGridStyle()">
+        @foreach (Room room in _rooms)
+        {
+            HeaterState? state = Gateway.GetState(room.Id);
+            bool online = state?.IsOnline == true;
+            <article class="room-card @(online ? "room-card--online" : null)">
+                <div class="room-card__head">
+                    <a href="@($"/rooms/{room.Id}")">@room.Name</a>
+                </div>
+                <p class="room-card__temp">@FormatTemperature(state?.CurrentState?.CurrentTemp)</p>
+                <p class="meta">Soll @FormatTemperature(state?.CurrentState?.TargetTemp)</p>
+                <div class="room-card__actions">
+                    <AuthorizeView Roles="@UserRepository._adminRole" Context="auth">
+                        <button class="btn btn--danger" @onclick="() => DeleteAsync(room.Id)">Löschen</button>
+                    </AuthorizeView>
+                    <span class="badge @(online ? "badge--online" : "badge--offline")">@(online ? "online" : "offline")</span>
+                </div>
+            </article>
+        }
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_shell.VersionLabel))
+{
+    <p class="shell-version">@_shell.VersionLabel</p>
+}
+
+@code {
+    /// <summary>
+    /// The rooms shown on the page.
+    /// </summary>
+    private IReadOnlyList<Room> _rooms = [];
+
+    /// <summary>
+    /// Branding and version text from host configuration.
+    /// </summary>
+    private WebAppShellOptions _shell => ShellOptions.Value;
+
+    /// <summary>
+    /// Loads rooms and requests heater snapshots.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        Gateway.HeaterStateChanged += OnHeaterStateChangedAsync;
+        _rooms = await RoomRepository.GetAllAsync();
+        await Gateway.RequestAllHeaterSnapshotsAsync();
+    }
+
+    /// <summary>
+    /// Deletes a room when the current user is an administrator.
+    /// </summary>
+    /// <param name="roomId">The room identifier.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task DeleteAsync(Guid roomId)
+    {
+        if (!await IsAdminAsync())
+        {
+            return;
+        }
+
+        await RoomRepository.DeleteAsync(roomId);
+        _rooms = await RoomRepository.GetAllAsync();
+    }
+
+    /// <summary>
+    /// Refreshes the page when any heater state changes.
+    /// </summary>
+    /// <param name="roomId">The room identifier.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task OnHeaterStateChangedAsync(Guid roomId) => InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Returns whether the signed-in user is an administrator.
+    /// </summary>
+    /// <returns><see langword="true"/> when the user has the admin role.</returns>
+    private async Task<bool> IsAdminAsync()
+    {
+        AuthenticationState state = await AuthState.GetAuthenticationStateAsync();
+        return state.User.IsInRole(UserRepository._adminRole);
+    }
+
+    /// <summary>
+    /// Builds inline CSS for responsive room card widths.
+    /// </summary>
+    /// <returns>The style attribute value.</returns>
+    private string RoomGridStyle()
+    {
+        int longestName = _rooms.Max(room => room.Name.Length);
+        int minCh = Math.Clamp(longestName + 10, 18, 50);
+        return $"--room-card-min-width: {minCh}ch;";
+    }
+
+    /// <summary>
+    /// Formats a temperature for display.
+    /// </summary>
+    /// <param name="temperature">The temperature, or <see langword="null"/>.</param>
+    /// <returns>The formatted text.</returns>
+    private static string FormatTemperature(double? temperature)
+        => temperature is null ? "-" : temperature.Value.ToString("0.0") + " °C";
+
+    /// <summary>
+    /// Unsubscribes from gateway events.
+    /// </summary>
+    public void Dispose() => Gateway.HeaterStateChanged -= OnHeaterStateChangedAsync;
+}

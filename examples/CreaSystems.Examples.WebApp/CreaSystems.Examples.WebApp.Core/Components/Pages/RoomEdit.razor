@@ -1,0 +1,138 @@
+@page "/rooms/new"
+@page "/rooms/{RoomId:guid}/edit"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@attribute [Authorize(Roles = UserRepository._adminRole)]
+@using Microsoft.Extensions.Options
+@using MQTTnet.Protocol
+@inject RoomRepository RoomRepository
+@inject IOptions<HeaterOptions> Options
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? "Raum hinzufügen" : "Raum bearbeiten")</PageTitle>
+
+<div class="page-head">
+    <h1>@(IsNew ? "Raum hinzufügen" : "Raum bearbeiten")</h1>
+</div>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <p class="alert" role="alert">@_error</p>
+}
+
+<div class="card form-grid">
+    <label>Name <input @bind="_room.Name" @bind:after="ApplyDefaultTopics" /></label>
+    <label>Beschreibung <input @bind="_room.Description" /></label>
+    <label>Geräte-Id <input type="number" @bind="_room.DeviceId" /></label>
+    <label>Subscribe-Topic (Werte) <input @bind="_room.SubscribeTopic" /></label>
+    <label>Publish-Topic (Befehle) <input @bind="_room.PublishTopic" /></label>
+    <label>Subscribe-QoS <select @bind="_room.SubscribeQos">@QosOptions</select></label>
+    <label>Publish-QoS <select @bind="_room.PublishQos">@QosOptions</select></label>
+    <label><input type="checkbox" class="switch" @bind="_room.PublishRetain" /> Befehle als Retained speichern</label>
+
+    <div class="form-actions">
+        <button class="btn btn--primary" @onclick="SaveAsync">Speichern</button>
+        <a class="btn btn--ghost" href="/rooms">Abbrechen</a>
+    </div>
+</div>
+
+@code {
+    /// <summary>
+    /// The room being edited. Empty for a new room.
+    /// </summary>
+    [Parameter]
+    public Guid? RoomId { get; set; }
+
+    /// <summary>
+    /// The room being edited.
+    /// </summary>
+    private Room _room = new();
+
+    /// <summary>
+    /// The last validation or save error.
+    /// </summary>
+    private string _error = string.Empty;
+
+    /// <summary>
+    /// A value indicating whether subscribe and publish topics were customized.
+    /// </summary>
+    private bool _topicsCustomized;
+
+    /// <summary>
+    /// A value indicating whether a new room is being created.
+    /// </summary>
+    private bool IsNew => RoomId is null;
+
+    /// <summary>
+    /// The MQTT QoS options for the select controls.
+    /// </summary>
+    private RenderFragment QosOptions => @<text>
+        <option value="@MqttQualityOfServiceLevel.AtMostOnce">0 - At most once</option>
+        <option value="@MqttQualityOfServiceLevel.AtLeastOnce">1 - At least once</option>
+        <option value="@MqttQualityOfServiceLevel.ExactlyOnce">2 - Exactly once</option>
+    </text>;
+
+    /// <summary>
+    /// Loads an existing room when <see cref="RoomId"/> is set.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        if (RoomId is not null)
+        {
+            _room = await RoomRepository.GetAsync(RoomId.Value) ?? new Room();
+            _topicsCustomized = true;
+        }
+    }
+
+    /// <summary>
+    /// Fills default MQTT topics from the room name when not customized.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task ApplyDefaultTopics()
+    {
+        if (_topicsCustomized || string.IsNullOrWhiteSpace(_room.Name))
+        {
+            return;
+        }
+
+        string roomKey = await RoomRepository.CreateRoomKeyAsync(_room.Name);
+        HeaterOptions options = Options.Value;
+        _room.SubscribeTopic = options.SubscribeTopicTemplate.Replace(
+            HeaterOptions._roomKeyPlaceholder, roomKey, StringComparison.Ordinal);
+        _room.PublishTopic = options.PublishTopicTemplate.Replace(
+            HeaterOptions._roomKeyPlaceholder, roomKey, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Creates or updates the room.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task SaveAsync()
+    {
+        _error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(_room.Name) || _room.DeviceId <= 0)
+        {
+            _error = "Name und Geräte-Id sind erforderlich.";
+            return;
+        }
+
+        try
+        {
+            if (IsNew)
+            {
+                await RoomRepository.AddAsync(_room);
+            }
+            else
+            {
+                await RoomRepository.UpdateAsync(_room);
+            }
+
+            Navigation.NavigateTo($"/rooms/{_room.Id}");
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+        }
+    }
+}

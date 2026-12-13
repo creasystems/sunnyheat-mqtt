@@ -1,0 +1,38 @@
+@inherits LayoutComponentBase
+@inject IOptions<WebAppShellOptions> ShellOptions
+
+<header class="topbar">
+    <div class="topbar__start">
+        <a class="brand" href="/">
+            @_shell.BrandTitle
+            @if (!string.IsNullOrEmpty(_shell.BrandAccent))
+            {
+                <span>@_shell.BrandAccent</span>
+            }
+        </a>
+        <nav class="nav">
+            <NavLink href="/rooms">Räume</NavLink>
+            <AuthorizeView Roles="@UserRepository._adminRole">
+                <NavLink href="/users">Benutzer</NavLink>
+                <NavLink href="/mqtt">MQTT Diagnose</NavLink>
+            </AuthorizeView>
+        </nav>
+    </div>
+    <AuthorizeView>
+        <div class="topbar__account">
+            <span class="topbar__user">@context.User.Identity?.Name</span>
+            <NavLink href="/account/password">Passwort</NavLink>
+            <form method="post" action="/account/logout">
+                <AntiforgeryToken />
+                <button class="btn btn--ghost btn--sm" type="submit">Abmelden</button>
+            </form>
+        </div>
+    </AuthorizeView>
+</header>
+<main class="page">
+    @Body
+</main>
+
+@code {
+    private WebAppShellOptions _shell => ShellOptions.Value;
+}

@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <Authors>CREA SYSTEMS Electronic GmbH</Authors>
+    <Company>CREA SYSTEMS Electronic GmbH</Company>
+    <Copyright>Copyright © CREA SYSTEMS Electronic GmbH</Copyright>
+    <UseWPF>false</UseWPF>
+  </PropertyGroup>
+</Project>

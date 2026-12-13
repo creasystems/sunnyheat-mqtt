@@ -1,0 +1,11 @@
+[Bb]in/
+[Oo]bj/
+**/bin/
+**/obj/
+
+**/App_Data/keys/*
+!**/App_Data/keys/.gitkeep
+**/logs/*
+!**/logs/.gitkeep
+**/App_Data/*.pfx
+**/App_Data/*.pfx.pwd

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>false</UseWPF>
+    <RootNamespace>CreaSystems.Examples.WebApp</RootNamespace>
+    <AssemblyName>CreaSystems.Examples.WebApp</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AspNetCoreHostingModel>InProcess</AspNetCoreHostingModel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.Extensions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CreaSystems.Examples.WebApp.Core\CreaSystems.Examples.WebApp.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="web.config" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="logs\.gitkeep" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

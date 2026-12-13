@@ -1,0 +1,99 @@
+@page "/account/login"
+@layout Layout.LoginLayout
+@attribute [AllowAnonymous]
+@using Microsoft.AspNetCore.Components.Forms
+@inject UserRepository UserRepository
+
+<PageTitle>Anmelden</PageTitle>
+
+<section class="card login-card">
+    <h1>Anmelden</h1>
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <p class="alert" role="alert">@_error</p>
+    }
+
+    <form method="post" @formname="login" @onsubmit="LoginAsync">
+        <AntiforgeryToken />
+        <label>
+            Benutzer
+            <InputText @bind-Value="Model.UserName" autocomplete="username" />
+        </label>
+        <label>
+            Passwort
+            <InputText type="password" @bind-Value="Model.Password" autocomplete="current-password" />
+        </label>
+        <button class="btn btn--primary" type="submit">Anmelden</button>
+    </form>
+</section>
+
+@code {
+    /// <summary>
+    /// The return URL after a successful sign-in.
+    /// </summary>
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    /// <summary>
+    /// The posted login form model.
+    /// </summary>
+    [SupplyParameterFromForm]
+    private LoginModel Model { get; set; } = new();
+
+    /// <summary>
+    /// The HTTP context of the request.
+    /// </summary>
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    /// <summary>
+    /// The login error message.
+    /// </summary>
+    private string? _error;
+
+    /// <summary>
+    /// Verifies credentials and signs the user in.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task LoginAsync()
+    {
+        _error = null;
+        AppUser? user = await UserRepository.VerifyPasswordAsync(Model.UserName, Model.Password);
+        if (user is null)
+        {
+            _error = "Benutzername oder Passwort ungültig.";
+            return;
+        }
+
+        await UserRepository.SignInAsync(HttpContext, user);
+        string destination = IsSafeReturnUrl(ReturnUrl) ? ReturnUrl! : "/rooms";
+        HttpContext.Response.Redirect(destination);
+    }
+
+    /// <summary>
+    /// Returns whether a return URL is a safe relative path.
+    /// </summary>
+    /// <param name="returnUrl">The return URL from the query string.</param>
+    /// <returns><see langword="true"/> when the URL may be used after sign-in.</returns>
+    private static bool IsSafeReturnUrl(string? returnUrl)
+        => !string.IsNullOrEmpty(returnUrl)
+           && Uri.IsWellFormedUriString(returnUrl, UriKind.Relative)
+           && returnUrl.StartsWith('/', StringComparison.Ordinal)
+           && !returnUrl.StartsWith("//", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The login form fields.
+    /// </summary>
+    private sealed class LoginModel
+    {
+        /// <summary>
+        /// Gets or sets the user name.
+        /// </summary>
+        public string UserName { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets the password.
+        /// </summary>
+        public string Password { get; set; } = string.Empty;
+    }
+}

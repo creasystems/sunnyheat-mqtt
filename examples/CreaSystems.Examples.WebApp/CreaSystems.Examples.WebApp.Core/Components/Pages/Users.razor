@@ -1,0 +1,264 @@
+@page "/users"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@attribute [Authorize(Roles = UserRepository._adminRole)]
+@using System.Security.Claims
+@inject UserRepository UserRepository
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Benutzer</PageTitle>
+
+<div class="page-head">
+    <h1>Benutzer</h1>
+</div>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <p class="alert" role="alert">@_error</p>
+}
+
+<section class="card form-grid user-add">
+    <h2>Benutzer hinzufügen</h2>
+    <label>Benutzername <input @bind="_newUserName" autocomplete="off" /></label>
+    <label>Passwort <input type="password" @bind="_newPassword" autocomplete="new-password" /></label>
+    <label><input type="checkbox" class="switch" @bind="_newIsAdmin" /> Administrator</label>
+    <div class="form-actions">
+        <button class="btn btn--primary" @onclick="AddUserAsync">Hinzufügen</button>
+    </div>
+</section>
+
+<div class="card user-table-wrap">
+    <table class="user-table">
+        <thead>
+            <tr>
+                <th>Benutzer</th>
+                <th>Rolle</th>
+                <th>Neues Passwort</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (AppUser user in _users)
+            {
+                <tr>
+                    <td>
+                        @user.UserName
+                        @if (user.IsBuiltIn)
+                        {
+                            <span class="meta"> · Standard</span>
+                        }
+                    </td>
+                    <td>
+                        @if (user.IsBuiltIn)
+                        {
+                            <span class="meta">Administrator</span>
+                        }
+                        else
+                        {
+                            <label class="user-admin-toggle">
+                                <input type="checkbox" class="switch"
+                                       checked="@user.IsAdmin"
+                                       disabled="@_busy"
+                                       @onchange="eventArgs => ToggleAdminAsync(user, eventArgs)" />
+                                Admin
+                            </label>
+                        }
+                    </td>
+                    <td>
+                        <div class="user-password">
+                            <input type="password" placeholder="Neues Passwort"
+                                   @bind="_resetPasswords[user.Id]"
+                                   autocomplete="new-password" />
+                            <button class="btn btn--ghost" disabled="@_busy"
+                                    @onclick="() => SetPasswordAsync(user.Id)">
+                                Setzen
+                            </button>
+                        </div>
+                    </td>
+                    <td class="user-actions">
+                        @{
+                            bool canDelete = !user.IsBuiltIn && user.Id != _currentUserId;
+                        }
+                        <button class="btn btn--danger" disabled="@(!canDelete || _busy)"
+                                @onclick="() => DeleteUserAsync(user.Id)">
+                            Löschen
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    /// <summary>
+    /// The users displayed in the table.
+    /// </summary>
+    private IReadOnlyList<AppUser> _users = [];
+
+    /// <summary>
+    /// Pending new passwords keyed by user identifier.
+    /// </summary>
+    private Dictionary<Guid, string> _resetPasswords = new();
+
+    /// <summary>
+    /// The identifier of the signed-in user.
+    /// </summary>
+    private Guid _currentUserId;
+
+    /// <summary>
+    /// The user name for the create form.
+    /// </summary>
+    private string _newUserName = string.Empty;
+
+    /// <summary>
+    /// The password for the create form.
+    /// </summary>
+    private string _newPassword = string.Empty;
+
+    /// <summary>
+    /// A value indicating whether the new user is an administrator.
+    /// </summary>
+    private bool _newIsAdmin;
+
+    /// <summary>
+    /// A value indicating whether an operation is in progress.
+    /// </summary>
+    private bool _busy;
+
+    /// <summary>
+    /// The last error message.
+    /// </summary>
+    private string _error = string.Empty;
+
+    /// <summary>
+    /// Loads users and records the current user identifier.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState auth = await AuthState.GetAuthenticationStateAsync();
+        if (Guid.TryParse(auth.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid userId))
+        {
+            _currentUserId = userId;
+        }
+
+        await ReloadAsync();
+    }
+
+    /// <summary>
+    /// Reloads users from the repository.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task ReloadAsync()
+    {
+        _users = await UserRepository.GetAllAsync();
+        _resetPasswords = _users.ToDictionary(user => user.Id, _ => string.Empty);
+    }
+
+    /// <summary>
+    /// Creates a user from the form fields.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task AddUserAsync()
+    {
+        _error = string.Empty;
+        _busy = true;
+        try
+        {
+            await UserRepository.AddAsync(_newUserName, _newPassword, _newIsAdmin);
+            _newUserName = string.Empty;
+            _newPassword = string.Empty;
+            _newIsAdmin = false;
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Deletes one user.
+    /// </summary>
+    /// <param name="id">The user identifier.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task DeleteUserAsync(Guid id)
+    {
+        _error = string.Empty;
+        _busy = true;
+        try
+        {
+            await UserRepository.DeleteAsync(id);
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Sets a new password for one user.
+    /// </summary>
+    /// <param name="id">The user identifier.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task SetPasswordAsync(Guid id)
+    {
+        _error = string.Empty;
+        if (!_resetPasswords.TryGetValue(id, out string? password) || string.IsNullOrEmpty(password))
+        {
+            _error = "Neues Passwort eingeben.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await UserRepository.SetPasswordAsync(id, password);
+            _resetPasswords[id] = string.Empty;
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Updates the administrator flag for one user.
+    /// </summary>
+    /// <param name="user">The user.</param>
+    /// <param name="args">The checkbox change arguments.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task ToggleAdminAsync(AppUser user, ChangeEventArgs args)
+    {
+        _error = string.Empty;
+        bool isAdmin = args.Value is true;
+        _busy = true;
+        try
+        {
+            await UserRepository.SetAdminAsync(user.Id, isAdmin);
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

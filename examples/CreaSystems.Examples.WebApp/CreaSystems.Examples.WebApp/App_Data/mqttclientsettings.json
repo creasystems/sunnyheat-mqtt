@@ -1,0 +1,20 @@
+{
+  "host": "localhost",
+  "port": 1883,
+  "useTls": false,
+  "clientId": "example-web-client",
+  "cleanSession": true,
+  "keepAliveSeconds": 30,
+  "publishTopic": "",
+  "publishQos": 1,
+  "publishRetain": false,
+  "subscribeTopic": "",
+  "subscribeQos": 1,
+  "willEnabled": false,
+  "willTopic": "",
+  "willPayload": "",
+  "willQos": 1,
+  "willRetain": false,
+  "userName": "user",
+  "password": "password"
+}

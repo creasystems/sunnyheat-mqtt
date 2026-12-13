@@ -1,0 +1,369 @@
+@page "/mqtt"
+@attribute [Authorize(Roles = "Admin")]
+@rendermode @(new Microsoft.AspNetCore.Components.Web.InteractiveServerRenderMode(prerender: false))
+@implements IDisposable
+@inject MqttClientService Client
+@inject JsonFileStore<MqttClientSettings> SettingsStore
+@inject IOptions<BrokerOptions> BrokerSettings
+@inject BrokerCertificate Certificate
+
+<PageTitle>MQTT Diagnose</PageTitle>
+
+<h1>MQTT Diagnose</h1>
+<p class="meta">Status: <span class="badge @(Client.IsConnected ? "badge--online" : "badge--offline")">@(Client.IsConnected ? "verbunden" : "getrennt")</span></p>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <p class="alert" role="alert">@_error</p>
+}
+
+<h2>Firewall</h2>
+
+@if (!_firewallChecked)
+{
+    <p>Prüfung läuft…</p>
+}
+else if (_firewallReports.Exists(report => !string.IsNullOrEmpty(report.Error)))
+{
+    <p class="alert" role="alert">@_firewallReports.Find(report => !string.IsNullOrEmpty(report.Error))!.Error</p>
+}
+else
+{
+    @foreach (FirewallPortReport report in _firewallReports)
+    {
+        <div class="card">
+        <p>TCP @report.Port: <span class="badge @(report.IsOpen ? "badge--online" : "badge--offline")">@(report.IsOpen ? "offen" : "geschlossen")</span></p>
+        <ul>
+            @foreach (FirewallProfileResult profile in report.Profiles)
+            {
+                <li>
+                    @profile.Name:
+                    @if (!profile.FirewallEnabled)
+                    {
+                        <span>Firewall aus</span>
+                    }
+                    else if (profile.IsOpen)
+                    {
+                        <span>erlaubt@(profile.RuleName is null ? "" : $" ({profile.RuleName})")</span>
+                    }
+                    else
+                    {
+                        <span>blockiert, keine Freigabe für TCP @report.Port</span>
+                    }
+                </li>
+            }
+        </ul>
+        </div>
+        <br />
+    }
+}
+<button @onclick="CheckFirewallAsync">Erneut prüfen</button>
+
+<h2>Verbindung</h2>
+<label>Host <input @bind="_settings.Host" /></label>
+<label>Port <input type="number" @bind="_settings.Port" /></label>
+<label><input type="checkbox" @bind="_settings.UseTls" @bind:after="ApplyTlsPort" /> TLS</label>
+<label>Benutzer <input @bind="_settings.UserName" /></label>
+<label>Passwort <input type="password" @bind="_settings.Password" /></label>
+
+@if (BrokerSettings.Value.Tls.Enabled)
+{
+    <p>TLS-Zertifikat: @Certificate.PublicCertificatePath</p>
+}
+
+<label>Client-Id <input @bind="_settings.ClientId" /></label>
+<label>Keep Alive (s) <input type="number" @bind="_settings.KeepAliveSeconds" /></label>
+<label><input type="checkbox" @bind="_settings.CleanSession" /> Clean Session</label>
+<div>
+    <button @onclick="ConnectAsync" disabled="@Client.IsConnected">Verbinden</button>
+    <button @onclick="DisconnectAsync" disabled="@(!Client.IsConnected)">Trennen</button>
+    <button @onclick="SaveAsync">Speichern</button>
+</div>
+
+<h2>Last Will and Testament</h2>
+<label><input type="checkbox" @bind="_settings.WillEnabled" /> Last Will aktiv</label>
+<label>Topic <input @bind="_settings.WillTopic" /></label>
+<label>Payload <input @bind="_settings.WillPayload" /></label>
+<label>QoS <select @bind="_settings.WillQos">@QosOptions</select></label>
+<label><input type="checkbox" @bind="_settings.WillRetain" /> Retain</label>
+
+<h2>Subscribe</h2>
+<label>Topic <input @bind="_settings.SubscribeTopic" /></label>
+<label>QoS <select @bind="_settings.SubscribeQos">@QosOptions</select></label>
+<button @onclick="SubscribeAsync" disabled="@(!Client.IsConnected)">Abonnieren</button>
+<button @onclick="UnsubscribeAsync" disabled="@(!Client.IsConnected)">Abbestellen</button>
+
+<h2>Publish</h2>
+<label>Topic <input @bind="_settings.PublishTopic" /></label>
+<label>QoS <select @bind="_settings.PublishQos">@QosOptions</select></label>
+<label><input type="checkbox" @bind="_settings.PublishRetain" /> Retain</label>
+<label>Payload <textarea @bind="_publishPayload" rows="3"></textarea></label>
+<button @onclick="PublishAsync" disabled="@(!Client.IsConnected)">Senden</button>
+
+<h2>Nachrichten</h2>
+<div class="card table-scroll">
+<table>
+    <thead>
+        <tr><th>Zeit</th><th>Topic</th><th>QoS</th><th>Retain</th><th>Payload</th></tr>
+    </thead>
+    <tbody>
+        @foreach (MqttReceivedMessage message in _messages)
+        {
+            <tr>
+                <td>@message.ReceivedAt.ToString("HH:mm:ss")</td>
+                <td>@message.Topic</td>
+                <td>@((int)message.QualityOfService)</td>
+                <td>@(message.Retain ? "ja" : "nein")</td>
+                <td>@message.Payload</td>
+            </tr>
+        }
+    </tbody>
+</table>
+</div>
+
+@code {
+    /// <summary>
+    /// The maximum number of received messages kept in memory.
+    /// </summary>
+    private const int MessageLimit = 500;
+
+    /// <summary>
+    /// The received MQTT messages, newest first.
+    /// </summary>
+    private readonly List<MqttReceivedMessage> _messages = [];
+
+    /// <summary>
+    /// The editable client settings.
+    /// </summary>
+    private MqttClientSettings _settings = new();
+
+    /// <summary>
+    /// The publish payload entered in the UI.
+    /// </summary>
+    private string _publishPayload = string.Empty;
+
+    /// <summary>
+    /// The last error message.
+    /// </summary>
+    private string _error = string.Empty;
+
+    /// <summary>
+    /// The firewall check results for broker ports.
+    /// </summary>
+    private readonly List<FirewallPortReport> _firewallReports = [];
+
+    /// <summary>
+    /// A value indicating whether the firewall check has run.
+    /// </summary>
+    private bool _firewallChecked;
+
+    /// <summary>
+    /// The MQTT QoS options for the select controls.
+    /// </summary>
+    private RenderFragment QosOptions => @<text>
+        <option value="@MqttQualityOfServiceLevel.AtMostOnce">0 - At most once</option>
+        <option value="@MqttQualityOfServiceLevel.AtLeastOnce">1 - At least once</option>
+        <option value="@MqttQualityOfServiceLevel.ExactlyOnce">2 - Exactly once</option>
+    </text>
+    ;
+
+    /// <summary>
+    /// Loads settings, subscribes to the client and checks the firewall.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        Client.MessageReceived += OnMessageReceivedAsync;
+        Client.ConnectionStateChanged += OnConnectionStateChangedAsync;
+        _settings = await SettingsStore.LoadAsync(new MqttClientSettings());
+        _settings.Password = string.Empty;
+
+        if (_settings.UseTls)
+        {
+            ApplyTlsPort();
+            _settings.Host = NormalizeBrokerHost(_settings.Host);
+        }
+
+        await CheckFirewallAsync();
+    }
+
+    /// <summary>
+    /// Checks inbound firewall rules for the configured broker ports.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task CheckFirewallAsync()
+    {
+        BrokerOptions options = BrokerSettings.Value;
+        _firewallReports.Clear();
+        _firewallReports.Add(await Task.Run(() => FirewallPortProbe.Check(options.Port)));
+
+        if (options.Tls.Enabled && options.Tls.Port != options.Port)
+        {
+            _firewallReports.Add(await Task.Run(() => FirewallPortProbe.Check(options.Tls.Port)));
+        }
+
+        _firewallChecked = true;
+    }
+
+    /// <summary>
+    /// Aligns the client port and credentials with TLS settings.
+    /// </summary>
+    private void ApplyTlsPort()
+    {
+        BrokerOptions options = BrokerSettings.Value;
+
+        if (_settings.UseTls && _settings.Port == options.Port)
+        {
+            _settings.Port = options.Tls.Port;
+            _settings.UserName = options.Authentication.UserName;
+        }
+        else if (!_settings.UseTls && _settings.Port == options.Tls.Port)
+        {
+            _settings.Port = options.Port;
+        }
+    }
+
+    /// <summary>
+    /// Connects to the broker and persists settings.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task ConnectAsync()
+    {
+        await RunAsync(async () =>
+        {
+            BrokerOptions options = BrokerSettings.Value;
+            if (_settings.UseTls)
+            {
+                ApplyTlsPort();
+                _settings.Host = NormalizeBrokerHost(_settings.Host);
+
+                if (_settings.Port != options.Tls.Port)
+                {
+                    throw new InvalidOperationException(
+                        $"TLS requires port {options.Tls.Port}. Port {_settings.Port} does not use TLS.");
+                }
+
+                if (options.Authentication.Enabled)
+                {
+                    if (string.IsNullOrWhiteSpace(_settings.UserName))
+                    {
+                        _settings.UserName = options.Authentication.UserName;
+                    }
+
+                    if (string.IsNullOrEmpty(_settings.Password))
+                    {
+                        throw new InvalidOperationException("MQTT password is required for TLS connections.");
+                    }
+                }
+            }
+
+            await Client.ConnectAsync(_settings);
+            await SaveAsync();
+        });
+    }
+
+    /// <summary>
+    /// Maps localhost to loopback for TLS client connections.
+    /// </summary>
+    /// <param name="host">The broker host name.</param>
+    /// <returns>The host name to connect to.</returns>
+    private static string NormalizeBrokerHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host) ||
+            host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return "127.0.0.1";
+        }
+
+        return host.Trim();
+    }
+
+    /// <summary>
+    /// Disconnects the MQTT client.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task DisconnectAsync() => RunAsync(() => Client.DisconnectAsync());
+
+    /// <summary>
+    /// Subscribes using the current settings.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task SubscribeAsync() => RunAsync(() => Client.SubscribeAsync(_settings.SubscribeTopic, _settings.SubscribeQos));
+
+    /// <summary>
+    /// Unsubscribes from the subscribe topic.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task UnsubscribeAsync() => RunAsync(() => Client.UnsubscribeAsync(_settings.SubscribeTopic));
+
+    /// <summary>
+    /// Publishes the current payload.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task PublishAsync() => RunAsync(() => Client.PublishAsync(
+        _settings.PublishTopic, _publishPayload, _settings.PublishQos, _settings.PublishRetain));
+
+    /// <summary>
+    /// Persists settings without storing the password.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        string password = _settings.Password;
+        _settings.Password = string.Empty;
+        await SettingsStore.SaveAsync(_settings);
+        _settings.Password = password;
+    });
+
+    /// <summary>
+    /// Runs a client action and surfaces errors to the UI.
+    /// </summary>
+    /// <param name="action">The action to run.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task RunAsync(Func<Task> action)
+    {
+        _error = string.Empty;
+
+        try
+        {
+            await action();
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    /// <summary>
+    /// Inserts a received message and refreshes the UI.
+    /// </summary>
+    /// <param name="message">The received message.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task OnMessageReceivedAsync(MqttReceivedMessage message)
+    {
+        _messages.Insert(0, message);
+
+        if (_messages.Count > MessageLimit)
+        {
+            _messages.RemoveAt(_messages.Count - 1);
+        }
+
+        return InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// Refreshes the page when the connection state changes.
+    /// </summary>
+    /// <param name="isConnected">A value indicating whether the client is connected.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task OnConnectionStateChangedAsync(bool isConnected) => InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Unsubscribes from client events.
+    /// </summary>
+    public void Dispose()
+    {
+        Client.MessageReceived -= OnMessageReceivedAsync;
+        Client.ConnectionStateChanged -= OnConnectionStateChangedAsync;
+    }
+}

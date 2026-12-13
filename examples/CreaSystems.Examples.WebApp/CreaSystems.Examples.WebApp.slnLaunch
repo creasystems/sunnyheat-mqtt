@@ -1,0 +1,20 @@
+[
+  {
+    "Name": "CreaSystems.Examples.WebApp",
+    "Projects": [
+      {
+        "Path": "CreaSystems.Examples.WebApp\\CreaSystems.Examples.WebApp.csproj",
+        "Action": "Start",
+        "DebugTarget": "CreaSystems.Examples.WebApp"
+      },
+      {
+        "Path": "CreaSystems.Examples.WebApp.Core\\CreaSystems.Examples.WebApp.Core.csproj",
+        "Action": "None"
+      },
+      {
+        "Path": "..\\CreaSystems.MqttBroker.Web\\CreaSystems.MqttBroker.Web.csproj",
+        "Action": "None"
+      }
+    ]
+  }
+]

@@ -1,0 +1,422 @@
+@page "/rooms/{RoomId:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@implements IDisposable
+@inject RoomRepository RoomRepository
+@inject HeaterGatewayService Gateway
+
+<PageTitle>@_room?.Name</PageTitle>
+
+@if (_room is null)
+{
+    <p class="empty">Raum nicht gefunden.</p>
+}
+else
+{
+    HeaterState? state = Gateway.GetState(_room.Id);
+    CurrentStateValue? current = state?.CurrentState;
+    bool isLightAvailable = current?.IsLightAvailable != false;
+    bool isWindowAvailable = current?.IsWindowAvailable != false;
+    bool isHumidityAvailable = current?.IsHumidityAvailable != false;
+
+    <div class="page-head">
+        <h1>@_room.Name</h1>
+        <span class="badge @(state?.IsOnline == true ? "badge--online" : "badge--offline")">@(state?.IsOnline == true ? "online" : "offline")</span>
+        <AuthorizeView Roles="@UserRepository._adminRole">
+            <a class="btn btn--ghost" href="@($"/rooms/{_room.Id}/edit")">Bearbeiten</a>
+        </AuthorizeView>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <p class="alert" role="alert">@_error</p>
+    }
+
+    <div class="detail">
+        <section class="card hero">
+            <div>
+                <span class="kpi__label">Raumtemperatur</span>
+                <p class="hero__temp">@FormatTemperatureValue(current?.CurrentTemp)<span>°C</span></p>
+                <p class="meta">Soll @FormatTemperature(current?.TargetTemp)@(isLightAvailable ? $" · Licht {FormatLightLabel(current)}" : string.Empty)</p>
+                <p class="meta">Letzter Wert: @(state?.LastSeenAt?.ToString("dd.MM.yyyy HH:mm:ss") ?? "-")</p>
+            </div>
+            <p class="meta">Gerät @_room.DeviceId</p>
+        </section>
+
+        <div class="detail-grid">
+            <section class="card">
+                <h2>Steuerung</h2>
+                <div class="field">
+                    <span class="field__label">Solltemperatur</span>
+                    <div class="stepper">
+                        <button class="btn" @onclick="() => ChangeTarget(-0.5)">−</button>
+                        <input type="number" step="0.5" @bind="_targetTemp" />
+                        <button class="btn" @onclick="() => ChangeTarget(0.5)">+</button>
+                        <button class="btn btn--primary" @onclick="SendTargetAsync">Senden</button>
+                    </div>
+                </div>
+                @if (isLightAvailable)
+                {
+                    <div class="field">
+                        <span class="field__label">Licht</span>
+                        <input type="checkbox" class="switch" checked="@(current?.CurrentLight == 1)" @onchange="ToggleLightAsync" />
+                    </div>
+                }
+            </section>
+
+            <section class="card">
+                <h2>Heizung</h2>
+                <div class="kpi">
+                    <span class="kpi__label">Stellgrad</span>
+                    <span class="kpi__value">@(current?.CurrentSetpoint ?? 0) %</span>
+                    <div class="meter"><div class="meter__fill" style="width:@(current?.CurrentSetpoint ?? 0)%"></div></div>
+                </div>
+                <p class="meta">WLAN (RSSI): @(current is null ? "-" : current.Rssi)</p>
+                @if (isWindowAvailable)
+                {
+                    <p class="meta">Fenster: @FormatWindowLabel(current)</p>
+                }
+                @if (isHumidityAvailable)
+                {
+                    <p class="meta">Luftfeuchte: @FormatHumidityLabel(current)</p>
+                }
+                <h2>Gerät</h2>
+                <p class="meta">Software: <strong>@(state?.DeviceInfo?.SwVersion ?? "-")</strong></p>
+                <p class="meta">Hardware: @(state?.DeviceInfo?.HwVersion ?? "-")</p>
+                <p class="meta">Firmware: @(state?.DeviceInfo?.Firmware ?? "-")</p>
+                <p><button class="btn" @onclick="RequestDeviceInfoAsync">Aktualisieren</button></p>
+            </section>
+        </div>
+
+        <section class="card">
+            <h2>Zeitschaltplan</h2>
+            <div class="field">
+                <span class="field__label">Kalenderwoche</span>
+                <input type="number" min="1" max="53" @bind="_calendarWeek" />
+                <button class="btn" @onclick="LoadDailyPlanAsync">Laden</button>
+            </div>
+            @if (state?.DailyPlan.Count > 0)
+            {
+                <table>
+                    <thead>
+                        <tr><th>Tag</th><th>Zeit</th><th>Temp</th>@if (isLightAvailable) { <th>Licht</th> }<th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (DailyPlanEntry entry in state.DailyPlan.ToArray())
+                        {
+                            <tr>
+                                <td>@WeekdayName(entry.Weekday)</td>
+                                <td>@entry.Hour.ToString("00"):@entry.Minute.ToString("00")</td>
+                                <td>@entry.Temperature.ToString("0.0") °C</td>
+                                @if (isLightAvailable)
+                                {
+                                    <td>@(entry.Light == 1 ? "an" : "aus")</td>
+                                }
+                                <td><button class="btn" @onclick="() => SelectEntry(entry)">Wählen</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <p class="meta">Keine Einträge geladen.</p>
+            }
+            <div class="field">
+                <span class="field__label">Tag</span>
+                <select @bind="_weekday">
+                    @for (int day = DailyPlanWeekdays.Monday; day <= DailyPlanWeekdays.Sunday; day++)
+                    {
+                        <option value="@day">@WeekdayName(day)</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <span class="field__label">Stunde / Minute</span>
+                <input type="number" min="0" max="23" @bind="_hour" />
+                <input type="number" min="0" max="59" @bind="_minute" />
+            </div>
+            <div class="field">
+                <span class="field__label">Temperatur</span>
+                <input type="number" step="0.5" @bind="_planTemp" />
+                @if (isLightAvailable)
+                {
+                    <label><input type="checkbox" @bind="_planLight" /> Licht</label>
+                }
+            </div>
+            <p>
+                <button class="btn" @onclick="AddDailyPlanAsync">Hinzufügen</button>
+                <button class="btn btn--primary" @onclick="SaveDailyPlanAsync" disabled="@(_selectedIndex < 0)">Speichern</button>
+                <button class="btn" @onclick="RemoveDailyPlanAsync" disabled="@(_selectedIndex < 0)">Löschen</button>
+            </p>
+        </section>
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// The room to display.
+    /// </summary>
+    [Parameter]
+    public Guid RoomId { get; set; }
+
+    /// <summary>
+    /// Short German weekday labels for the daily plan table.
+    /// </summary>
+    private static readonly string[] WeekdayNames = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+    /// <summary>
+    /// The loaded room, or <see langword="null"/> when missing.
+    /// </summary>
+    private Room? _room;
+
+    /// <summary>
+    /// The target temperature shown in the editor.
+    /// </summary>
+    private double _targetTemp = 21;
+
+    /// <summary>
+    /// The last gateway error message.
+    /// </summary>
+    private string _error = string.Empty;
+
+    /// <summary>
+    /// The calendar week requested for the daily plan.
+    /// </summary>
+    private int _calendarWeek = System.Globalization.ISOWeek.GetWeekOfYear(DateTime.Today);
+
+    /// <summary>
+    /// The weekday of the daily plan entry being edited.
+    /// </summary>
+    private int _weekday;
+
+    /// <summary>
+    /// The hour of the daily plan entry being edited.
+    /// </summary>
+    private int _hour = 6;
+
+    /// <summary>
+    /// The minute of the daily plan entry being edited.
+    /// </summary>
+    private int _minute;
+
+    /// <summary>
+    /// The temperature of the daily plan entry being edited.
+    /// </summary>
+    private double _planTemp = 21;
+
+    /// <summary>
+    /// A value indicating whether the daily plan entry light is on.
+    /// </summary>
+    private bool _planLight;
+
+    /// <summary>
+    /// The index of the selected daily plan entry, or -1 when adding.
+    /// </summary>
+    private int _selectedIndex = -1;
+
+    /// <summary>
+    /// Loads the room and subscribes to heater state updates.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        Gateway.HeaterStateChanged += OnHeaterStateChangedAsync;
+        _room = await RoomRepository.GetAsync(RoomId);
+
+        CurrentStateValue? current = Gateway.GetState(RoomId)?.CurrentState;
+        if (current is not null)
+        {
+            _targetTemp = current.TargetTemp;
+        }
+
+        if (_room is not null)
+        {
+            HeaterState? state = Gateway.GetState(RoomId);
+            if (state?.CurrentState is null || state.DeviceInfo is null)
+            {
+                await RequestSnapshotAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adjusts the displayed target temperature.
+    /// </summary>
+    /// <param name="delta">The change in degrees Celsius.</param>
+    private void ChangeTarget(double delta) => _targetTemp += delta;
+
+    /// <summary>
+    /// Publishes the current target temperature.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task SendTargetAsync() => RunAsync(() => Gateway.SendTargetTemperatureAsync(RoomId, _targetTemp));
+
+    /// <summary>
+    /// Publishes a light command from a checkbox change.
+    /// </summary>
+    /// <param name="arguments">The change event arguments.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task ToggleLightAsync(ChangeEventArgs arguments)
+        => RunAsync(() => Gateway.SendLightAsync(RoomId, arguments.Value is true));
+
+    /// <summary>
+    /// Requests device info and current state from the heater.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task RequestSnapshotAsync() => RunAsync(() => Gateway.RequestHeaterSnapshotAsync(RoomId));
+
+    /// <summary>
+    /// Requests device info and current state from the heater.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task RequestDeviceInfoAsync() => RequestSnapshotAsync();
+
+    /// <summary>
+    /// Requests the daily plan for the selected calendar week.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task LoadDailyPlanAsync() => RunAsync(() => Gateway.RequestDailyPlanAsync(RoomId, _calendarWeek));
+
+    /// <summary>
+    /// Copies one daily plan entry into the editor.
+    /// </summary>
+    /// <param name="entry">The entry to edit.</param>
+    private void SelectEntry(DailyPlanEntry entry)
+    {
+        _selectedIndex = entry.Index;
+        _calendarWeek = entry.CalendarWeek;
+        _weekday = entry.Weekday;
+        _hour = entry.Hour;
+        _minute = entry.Minute;
+        _planTemp = entry.Temperature;
+        _planLight = entry.Light == 1;
+    }
+
+    /// <summary>
+    /// Adds a new daily plan entry.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task AddDailyPlanAsync() => RunAsync(() => Gateway.EditDailyPlanAsync(RoomId, CreateEntry(DailyPlanIndexes.Add)));
+
+    /// <summary>
+    /// Saves the selected daily plan entry.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task SaveDailyPlanAsync() => RunAsync(() => Gateway.EditDailyPlanAsync(RoomId, CreateEntry(_selectedIndex)));
+
+    /// <summary>
+    /// Removes the selected daily plan entry.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task RemoveDailyPlanAsync() => RunAsync(() => Gateway.EditDailyPlanAsync(RoomId, CreateEntry(DailyPlanIndexes.Remove)));
+
+    /// <summary>
+    /// Builds a daily plan entry from the editor fields.
+    /// </summary>
+    /// <param name="index">The protocol index.</param>
+    /// <returns>The entry.</returns>
+    private DailyPlanEntry CreateEntry(int index)
+        => new()
+        {
+            Index = index,
+            CalendarWeek = _calendarWeek,
+            Weekday = _weekday,
+            Hour = _hour,
+            Minute = _minute,
+            Temperature = _planTemp,
+            Light = _planLight ? 1 : 0,
+        };
+
+    /// <summary>
+    /// Returns the short label for a weekday number.
+    /// </summary>
+    /// <param name="weekday">The weekday, Monday = 0.</param>
+    /// <returns>The label.</returns>
+    private static string WeekdayName(int weekday)
+        => weekday >= 0 && weekday < WeekdayNames.Length ? WeekdayNames[weekday] : weekday.ToString();
+
+    /// <summary>
+    /// Runs a gateway action and surfaces errors to the UI.
+    /// </summary>
+    /// <param name="action">The action to run.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private async Task RunAsync(Func<Task> action)
+    {
+        _error = string.Empty;
+        try
+        {
+            await action();
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the page when the heater state of this room changes.
+    /// </summary>
+    /// <param name="roomId">The room identifier.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
+    private Task OnHeaterStateChangedAsync(Guid roomId)
+        => roomId == RoomId ? InvokeAsync(StateHasChanged) : Task.CompletedTask;
+
+    /// <summary>
+    /// Formats a temperature for display with a unit.
+    /// </summary>
+    /// <param name="temperature">The temperature, or <see langword="null"/>.</param>
+    /// <returns>The formatted text.</returns>
+    private static string FormatTemperature(double? temperature)
+        => temperature is null ? "-" : temperature.Value.ToString("0.0") + " °C";
+
+    /// <summary>
+    /// Formats a temperature without a unit.
+    /// </summary>
+    /// <param name="temperature">The temperature, or <see langword="null"/>.</param>
+    /// <returns>The formatted text.</returns>
+    private static string FormatTemperatureValue(double? temperature)
+        => temperature is null ? "-" : temperature.Value.ToString("0.0");
+
+    /// <summary>
+    /// Formats the light on/off label for display.
+    /// </summary>
+    /// <param name="current">The current state, or <see langword="null"/>.</param>
+    /// <returns>The label.</returns>
+    private static string FormatLightLabel(CurrentStateValue? current)
+    {
+        if (current is null)
+        {
+            return "-";
+        }
+
+        return current.CurrentLight == 1 ? "an" : "aus";
+    }
+
+    /// <summary>
+    /// Formats the window open/closed label for display.
+    /// </summary>
+    /// <param name="current">The current state, or <see langword="null"/>.</param>
+    /// <returns>The label.</returns>
+    private static string FormatWindowLabel(CurrentStateValue? current)
+    {
+        if (current is null)
+        {
+            return "-";
+        }
+
+        return current.Window == 1 ? "offen" : "geschlossen";
+    }
+
+    /// <summary>
+    /// Formats the humidity for display.
+    /// </summary>
+    /// <param name="current">The current state, or <see langword="null"/>.</param>
+    /// <returns>The label.</returns>
+    private static string FormatHumidityLabel(CurrentStateValue? current)
+        => current is null ? "-" : $"{current.Humidity} %";
+
+    /// <summary>
+    /// Unsubscribes from gateway events.
+    /// </summary>
+    public void Dispose() => Gateway.HeaterStateChanged -= OnHeaterStateChangedAsync;
+}
