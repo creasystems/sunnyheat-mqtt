@@ -1,6 +1,6 @@
-# Connecting a SunnyHeat Infrared Heater to an MQTT Broker
+# Connecting a SUNNYHEAT Infrared Heater to an MQTT Broker
 
-This guide explains how to connect a SunnyHeat infrared heater to an MQTT broker on your local network.
+This guide explains how to connect a SUNNYHEAT infrared heater to an MQTT broker on your local network.
 
 The MQTT connection is independent of any specific smart home platform. An MQTT broker can be operated through Home Assistant, openHAB, ioBroker, or independently using Mosquitto.
 
@@ -11,7 +11,7 @@ The MQTT connection is independent of any specific smart home platform. An MQTT 
 You will need:
 
 
-- A SunnyHeat infrared heater with access to its local web interface.
+- A SUNNYHEAT infrared heater with access to its local web interface.
 - An MQTT broker that is accessible on your network.
 - The broker connection details:
   - Hostname or IP address
@@ -23,30 +23,30 @@ You will need:
 The broker must be reachable from the heater's network. If the broker is running on another device, use that device's IP address or a hostname that can be resolved within your network.
 
 
-## 2. Connect SunnyHeat to Your Local Wi-Fi Network
+## 2. Connect SUNNYHEAT to Your Local Wi-Fi Network
 
 
-Before configuring the MQTT connection, your SunnyHeat infrared heater must be connected to your local Wi-Fi network.
+Before configuring the MQTT connection, your SUNNYHEAT infrared heater must be connected to your local Wi-Fi network.
 
 
 ### 2.1 Enable SmartHome on ECOcontrol
 
 
 1. Open the menu on your **ECOcontrol**.
-2. Navigate to **SmartHome**.
+2. Navigate to **SmartHome** (see manual).
 3. Enable the **SmartHome** function.
 
 
-Once activated, the SunnyHeat heater creates its own Wi-Fi access point.
+Once activated, the SUNNYHEAT heater creates its own Wi-Fi access point.
 
 
 ### 2.2 Connect to the Heater's Access Point
 
 
 1. Open the Wi-Fi settings on your computer, tablet, or smartphone.
-2. Find the Wi-Fi network (access point) created by your SunnyHeat heater.
+2. Find the Wi-Fi network (access point) created by your SUNNYHEAT heater (sunnyheat_xxxxx).
 3. Connect to this network.
-4. Open the heater's web interface through the access point.
+4. Open the heater's web interface through the access point (IP address: 192.168.4.1).
 
 
 ### 2.3 Configure Your Local Wi-Fi Network
@@ -73,12 +73,13 @@ The heater will then automatically connect to your local Wi-Fi network.
 
 
 Once the heater has successfully connected to your local Wi-Fi network, it will display its assigned IP address.
+If not, you have to check the connected clients in your router.
 
 
 Make a note of this IP address.
 
 
-You can then access the SunnyHeat heater's local web interface by entering this IP address into your browser.
+You can then access the SUNNYHEAT heater's local web interface by entering this IP address into your browser.
 
 
 **Important:** Your computer or smartphone must also be connected to the same local network to access the web interface.
@@ -90,7 +91,7 @@ The network setup is now complete. You can proceed with configuring the MQTT con
 ## 3. Create an MQTT User on the Broker
 
 
-We recommend creating a dedicated MQTT user for your SunnyHeat heater. Avoid using administrator credentials or credentials shared with other services.
+We recommend creating a dedicated MQTT user for your SUNNYHEAT heater. Avoid using administrator credentials or credentials shared with other services.
 
 
 The user requires permission to:
@@ -103,9 +104,9 @@ The user requires permission to:
 If your broker uses Access Control Lists (ACLs), make sure these permissions are granted for the corresponding topics.
 
 
-## 4. Open the MQTT Settings in SunnyHeat
+## 4. Open the MQTT Settings in SUNNYHEAT
 
-1. Open your SunnyHeat heater's local web interface in a browser.
+1. Open your SUNNYHEAT heater's local web interface in a browser.
 
 ![MQTT Dashboard](images/sunnyheat_webinterface_dashboard.png)
 
@@ -125,7 +126,7 @@ If your broker uses Access Control Lists (ACLs), make sure these permissions are
 Do not automatically use the IP address of Home Assistant or openHAB. Instead, use the address of the device or system on which the MQTT broker is actually running.
 
 
-If your broker requires TLS or uses a different port, the security settings supported by both the broker and SunnyHeat must be compatible. The standard values shown above describe a connection using the conventional MQTT port `1883` without TLS encryption.
+If your broker requires TLS or uses a different port, the security settings supported by both the broker and SUNNYHEAT must be compatible. The standard values shown above describe a connection using the conventional MQTT port `1883` without TLS encryption.
 
 
 ## 5. Configure MQTT Topics
@@ -158,7 +159,7 @@ QoS 1 ensures acknowledged MQTT message delivery with at-least-once delivery sem
 ## 6. Save the Settings and Verify the Connection
 
 
-1. Save the MQTT settings in the SunnyHeat web interface.
+1. Save the MQTT settings in the SUNNYHEAT web interface.
 2. Check the connection status in the MQTT section.
 3. Once **Client: connected** is displayed, the heater has successfully connected to the MQTT broker.
 
@@ -193,13 +194,13 @@ You can use an MQTT client such as MQTT Explorer to verify that messages are bei
 4. Check whether the heater publishes status and telemetry data to this topic.
 
 
-The exact message contents depend on the SunnyHeat MQTT API specification.
+The exact message contents depend on the SUNNYHEAT MQTT API specification.
 
 
-## 8. Using Multiple SunnyHeat Heaters
+## 8. Using Multiple SUNNYHEAT Heaters
 
 
-Multiple SunnyHeat heaters can connect to the same MQTT broker.
+Multiple SUNNYHEAT heaters can connect to the same MQTT broker.
 
 
 When configuring multiple devices, make sure that:
@@ -226,14 +227,14 @@ Example of separate topic paths:
 - Use a dedicated MQTT user with the minimum permissions required.
 - Use strong, unique passwords.
 - Do not expose your MQTT broker directly to the public internet without appropriate security measures.
-- Use TLS when connecting over an untrusted network, provided that both the broker and SunnyHeat support it.
+- Use TLS when connecting over an untrusted network, provided that both the broker and SUNNYHEAT support it.
 - Restrict network access to the MQTT broker to authorized devices only.
 
 
 ## Next Step: Connect Your Smart Home System
 
 
-Once your SunnyHeat heater is connected to the MQTT broker, a compatible smart home system can receive MQTT messages and control the heater.
+Once your SUNNYHEAT heater is connected to the MQTT broker, a compatible smart home system can receive MQTT messages and control the heater.
 
 
-If **Home Assistant MQTT Discovery** is enabled, SunnyHeat automatically publishes its discovery configuration when establishing the MQTT connection. This allows Home Assistant to automatically detect and integrate the heater without requiring you to manually define MQTT entities in a YAML configuration file.
+If **Home Assistant MQTT Discovery** is enabled, SUNNYHEAT automatically publishes its discovery configuration when establishing the MQTT connection. This allows Home Assistant to automatically detect and integrate the heater without requiring you to manually define MQTT entities in a YAML configuration file.

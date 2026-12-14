@@ -1,14 +1,14 @@
-# SunnyHeat MQTT
+# SUNNYHEAT MQTT
 
-**A local MQTT-based integration platform for SunnyHeat infrared heaters.**
+**A local MQTT-based integration platform for SUNNYHEAT infrared heaters.**
 
-SunnyHeat MQTT provides example applications and integration guides for connecting and controlling SunnyHeat infrared heaters through MQTT.
+SUNNYHEAT MQTT provides example applications and integration guides for connecting and controlling SUNNYHEAT infrared heaters through MQTT.
 
 The project focuses on local communication without requiring external cloud services.
 
 ## Overview
 
-This repository contains C# example applications and documentation demonstrating how SunnyHeat infrared heaters can be integrated into different environments using MQTT.
+This repository contains C# example applications and documentation demonstrating how SUNNYHEAT infrared heaters can be integrated into different environments using MQTT.
 
 The examples are designed to help developers and advanced users build their own local smart heating integrations.
 
@@ -30,6 +30,8 @@ sunnyheat-mqtt/
 │
 ├── examples/
 │   ├── CreaSystems.Examples.WebApp/
+│   ├── CreaSystems.Examples.Console/
+│   ├── CreaSystems.MqttBroker.Web/
 │
 ├── integrations/
 │   ├── Smart-Assistant/
@@ -47,7 +49,7 @@ The example directory names above represent the intended organization. Actual pr
 
 ### 1. CreaSystems.Examples.WebApp
 
-A Blazor Server sample application with an embedded MQTT broker for controlling SunnyHeat infrared heaters.
+A Blazor Server sample application with an embedded MQTT broker for controlling SUNNYHEAT infrared heaters.
 
 **Features:**
 - Web-based user interface
@@ -71,25 +73,27 @@ A Blazor Server sample application with an embedded MQTT broker for controlling 
 
 The default administrator account is created on first startup if `App_Data/users.json` is empty.
 
-See the example-specific README for installation and configuration instructions.
+See [examples/CreaSystems.Examples.WebApp/README.md](examples/CreaSystems.Examples.WebApp/README.md) for installation and configuration.
 
-### 2. Additional C# Examples
+### 2. CreaSystems.Examples.Console
 
-Additional C# example applications demonstrate alternative approaches to MQTT communication and SunnyHeat integration.
+Minimal host with embedded broker and **one** heater: terminal commands for setpoint and light, automatic telemetry in the console.
 
-Documentation and setup instructions will be provided in the respective project directories.
+After startup, connect [MQTT Explorer](http://mqtt-explorer.com/) (or any MQTT client) to the same broker (`localhost:1883`, default user `user` / `password`) and subscribe to `sunnyheat/<RoomKey>/telemetry` to inspect raw JSON traffic.
 
-### 3. Additional C# Examples
+See [examples/CreaSystems.Examples.Console/README.md](examples/CreaSystems.Examples.Console/README.md).
 
-Further examples will extend the available integration and control possibilities.
+### 3. Shared broker library
 
-See the `examples/` directory for the available projects.
+`CreaSystems.MqttBroker.Web` contains the embedded broker and MQTT client used by the examples.
+
+See the `examples/` directory for solutions and project READMEs.
 
 ## Smart Home Integrations
 
 ### Smart Assistant
 
-Documentation for integrating SunnyHeat infrared heaters with Smart Assistant using MQTT.
+Documentation for integrating SUNNYHEAT infrared heaters with Smart Assistant using MQTT.
 
 See:
 
@@ -97,7 +101,7 @@ See:
 
 ### ioBroker
 
-Documentation and examples for integrating SunnyHeat infrared heaters into ioBroker.
+Documentation and examples for integrating SUNNYHEAT infrared heaters into ioBroker.
 
 See:
 
@@ -138,7 +142,7 @@ Additional recommendations:
 
 1. Clone this repository.
 2. Install the required .NET SDK.
-3. Open `SunnyHeat.sln` in Visual Studio.
+3. Open `SUNNYHEAT.sln` in Visual Studio.
 4. Select the example application you want to run.
 5. Configure the MQTT connection.
 6. Start the application and test the integration.
@@ -147,9 +151,9 @@ Refer to the README files in the individual example directories for detailed ins
 
 ## Project Goals
 
-The main goals of SunnyHeat MQTT are:
+The main goals of SUNNYHEAT MQTT are:
 
-- Enable local control of SunnyHeat infrared heaters.
+- Enable local control of SUNNYHEAT infrared heaters.
 - Provide practical MQTT integration examples.
 - Support smart home platforms.
 - Make integration easier for developers and advanced users.
