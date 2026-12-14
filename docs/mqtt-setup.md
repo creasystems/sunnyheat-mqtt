@@ -11,7 +11,7 @@ The MQTT connection is independent of any specific smart home platform. An MQTT 
 You will need:
 
 
-- A SUNNYHEAT infrared heater with access to its local web interface.
+- A SUNNYHEAT infrared heater with access to its local web interface (Firmware 26.51.4 or newer).
 - An MQTT broker that is accessible on your network.
 - The broker connection details:
   - Hostname or IP address
