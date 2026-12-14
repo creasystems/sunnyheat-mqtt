@@ -71,6 +71,11 @@ namespace CreaSystems.MqttBroker.Web.Services
         /// </summary>
         private bool _disposed;
 
+        /// <summary>
+        /// Suppresses reconnect when <see cref="ConnectAsync"/> disconnects an existing session first.
+        /// </summary>
+        private bool _intentionalDisconnect;
+
         #endregion
 
         #region Constructors
@@ -135,19 +140,27 @@ namespace CreaSystems.MqttBroker.Web.Services
                 _settings = settings;
                 _reconnectEnabled = true;
 
-                if (_client.IsConnected)
+                _intentionalDisconnect = true;
+                try
                 {
-                    await _client.DisconnectAsync(new MqttClientDisconnectOptions(), cancellationToken);
+                    if (_client.IsConnected)
+                    {
+                        await _client.DisconnectAsync(new MqttClientDisconnectOptions(), cancellationToken);
+                    }
+
+                    MqttClientConnectResult result = await _client.ConnectAsync(BuildOptions(settings), cancellationToken);
+
+                    if (result.ResultCode != MqttClientConnectResultCode.Success)
+                    {
+                        throw new InvalidOperationException($"MQTT connect rejected: {result.ResultCode}.");
+                    }
+
+                    await RestoreSubscriptionsAsync(cancellationToken);
                 }
-
-                MqttClientConnectResult result = await _client.ConnectAsync(BuildOptions(settings), cancellationToken);
-
-                if (result.ResultCode != MqttClientConnectResultCode.Success)
+                finally
                 {
-                    throw new InvalidOperationException($"MQTT connect rejected: {result.ResultCode}.");
+                    _intentionalDisconnect = false;
                 }
-
-                await RestoreSubscriptionsAsync(cancellationToken);
             }
             finally
             {
@@ -375,6 +388,18 @@ namespace CreaSystems.MqttBroker.Web.Services
         /// <returns>A <see cref="Task"/> that represents the asynchronous operation.</returns>
         private async Task HandleDisconnectedAsync(MqttClientDisconnectedEventArgs arguments)
         {
+            if (_intentionalDisconnect)
+            {
+                return;
+            }
+
+            if (!await _connectionLock.WaitAsync(0))
+            {
+                return;
+            }
+
+            _connectionLock.Release();
+
             await NotifyConnectionStateAsync(false);
 
             if (!_reconnectEnabled || _disposed || _settings is null)
@@ -382,8 +407,21 @@ namespace CreaSystems.MqttBroker.Web.Services
                 return;
             }
 
-            _logger.LogWarning("MQTT client disconnected ({Reason}). Reconnecting.", arguments.Reason);
+            if (arguments.Reason == MqttClientDisconnectReason.NormalDisconnection)
+            {
+                _logger.LogDebug("MQTT client disconnected ({Reason}). Reconnecting.", arguments.Reason);
+            }
+            else
+            {
+                _logger.LogWarning("MQTT client disconnected ({Reason}). Reconnecting.", arguments.Reason);
+            }
+
             await Task.Delay(TimeSpan.FromSeconds(_reconnectDelaySeconds));
+
+            if (_client.IsConnected || _intentionalDisconnect || !_reconnectEnabled || _disposed || _settings is null)
+            {
+                return;
+            }
 
             try
             {

@@ -28,6 +28,11 @@ namespace CreaSystems.Examples.WebApp.Core.Models
         #region Properties
 
         /// <summary>
+        /// Gets or sets the MQTT topic key for a single-heater setup (console example). Replaces <see cref="_roomKeyPlaceholder"/> in the templates.
+        /// </summary>
+        public string RoomKey { get; set; } = string.Empty;
+
+        /// <summary>
         /// Gets or sets the default subscribe topic template.
         /// </summary>
         public string SubscribeTopicTemplate { get; set; } = "sunnyheat/{roomKey}/telemetry";

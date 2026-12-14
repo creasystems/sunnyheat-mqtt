@@ -166,7 +166,18 @@ namespace CreaSystems.MqttBroker.Web.Services
             }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "MQTT broker could not start. The web UI remains available.");
+                if (exception is System.Net.Sockets.SocketException socketException
+                    && socketException.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse)
+                {
+                    _logger.LogError(
+                        socketException,
+                        "MQTT broker could not bind to port {Port}: the address is already in use. Stop the other MQTT broker (for example CreaSystems.Examples.WebApp) or set a different MqttBroker:Port.",
+                        _options.Port);
+                }
+                else
+                {
+                    _logger.LogError(exception, "MQTT broker could not start.");
+                }
             }
         }
 
